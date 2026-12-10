@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import grp
 import stat
 from pathlib import Path
 from urllib.parse import urlparse
@@ -160,7 +161,7 @@ def load_lg_thinq_secrets(config: AppConfig) -> dict[str, str]:
     if token:
         return {"pat": token}
     secret_path = Path(config.lg_thinq_secret_file)
-    validate_router_webui_secret_file(secret_path)
+    validate_lg_thinq_secret_file(secret_path)
     for raw_line in secret_path.read_text(encoding="utf-8").splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#") or "=" not in line:
@@ -172,6 +173,21 @@ def load_lg_thinq_secrets(config: AppConfig) -> dict[str, str]:
     if not token:
         raise RuntimeError(f"LG ThinQ secret file must define PI_PROBE_LG_THINQ_PAT: {secret_path}")
     return {"pat": token}
+
+
+def validate_lg_thinq_secret_file(path: Path) -> None:
+    """Permit the unprivileged ThinQ poller to read only its dedicated PAT."""
+    if not path.exists():
+        raise RuntimeError(f"LG ThinQ secret file not found: {path}")
+    stat_result = path.stat()
+    try:
+        service_gid = grp.getgrnam("pi-probe-discord").gr_gid
+    except KeyError as exc:
+        raise RuntimeError("LG ThinQ service group pi-probe-discord does not exist") from exc
+    if stat_result.st_uid != 0 or stat_result.st_gid != service_gid:
+        raise RuntimeError(f"LG ThinQ secret file must be owned by root:pi-probe-discord: {path}")
+    if stat.S_IMODE(stat_result.st_mode) != 0o640:
+        raise RuntimeError(f"LG ThinQ secret file must have mode 640: {path}")
 
 
 def validate_webhook_url(webhook_url: str) -> str:

@@ -99,7 +99,6 @@ class RouterSnmpTests(unittest.TestCase):
 
             def _hook() -> None:
                 refreshed.set()
-                raise SystemExit
 
             try:
                 with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
@@ -118,6 +117,7 @@ class RouterSnmpTests(unittest.TestCase):
                     max_packet_bytes=4096,
                     retention_days=365,
                     on_event_inserted=_hook,
+                    stop_requested=refreshed.is_set,
                 )
 
             thread = threading.Thread(target=_run, daemon=True)
@@ -127,6 +127,8 @@ class RouterSnmpTests(unittest.TestCase):
                 client.sendto(packet, ("127.0.0.1", port))
             refreshed.wait(timeout=2)
             self.assertTrue(refreshed.is_set())
+            thread.join(timeout=1)
+            self.assertFalse(thread.is_alive())
 
 
 if __name__ == "__main__":

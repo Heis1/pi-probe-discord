@@ -5,5 +5,22 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+User=pi-probe-discord
+Group=pi-probe-discord
 WorkingDirectory=/opt/pi-probe-discord
 ExecStart=/usr/bin/pi-probe-discord lg-thinq
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ReadOnlyPaths=/etc/pi-probe-discord/pihole-update-discord.env /etc/pi-probe-discord/lg-thinq.env
+ReadWritePaths=/var/lib/pi-probe-discord
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictSUIDSGID=true
+UMask=0077

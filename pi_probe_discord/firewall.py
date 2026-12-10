@@ -83,7 +83,7 @@ def run_fixed_command(command: list[str]) -> subprocess.CompletedProcess[str]:
 def parse_ufw_status_verbose(output: str) -> UfwStatus:
     lines = [line.strip() for line in output.splitlines() if line.strip()]
     status_line = next((line for line in lines if line.lower().startswith("status:")), "Status: unknown")
-    active = "active" in status_line.lower()
+    active = bool(re.match(r"^status:\s*active\b", status_line, re.IGNORECASE))
 
     default_incoming = "unknown"
     default_outgoing = "unknown"
@@ -174,6 +174,10 @@ def parse_ufw_log_line(line: str, now: datetime | None = None) -> UfwLogEntry | 
 def _is_recent(entry: UfwLogEntry, since: datetime) -> bool:
     if entry.timestamp is None:
         return True
+    if entry.timestamp.tzinfo is None and since.tzinfo is not None:
+        since = since.replace(tzinfo=None)
+    elif entry.timestamp.tzinfo is not None and since.tzinfo is None:
+        since = since.replace(tzinfo=entry.timestamp.tzinfo)
     return entry.timestamp >= since
 
 

@@ -41,10 +41,16 @@ if [ ! -f /etc/pi-probe-discord/pi-probe-discord-bot.env ]; then
     install -m 600 /usr/share/pi-probe-discord/pi-probe-discord-bot.env.example /etc/pi-probe-discord/pi-probe-discord-bot.env
 fi
 
+if [ ! -f /etc/pi-probe-discord/lg-thinq.env ]; then
+    install -m 640 /usr/share/pi-probe-discord/lg-thinq.env.example /etc/pi-probe-discord/lg-thinq.env
+fi
+
 chown root:"$SERVICE_GROUP" /etc/pi-probe-discord/pihole-update-discord.env || true
 chown root:"$SERVICE_GROUP" /etc/pi-probe-discord/pi-probe-discord-bot.env || true
+chown root:"$SERVICE_GROUP" /etc/pi-probe-discord/lg-thinq.env || true
 chmod 640 /etc/pi-probe-discord/pihole-update-discord.env || true
 chmod 640 /etc/pi-probe-discord/pi-probe-discord-bot.env || true
+chmod 640 /etc/pi-probe-discord/lg-thinq.env || true
 
 if [ -d /var/lib/pi-probe-discord/dashboard ]; then
     chown -R root:"$SERVICE_GROUP" /var/lib/pi-probe-discord/dashboard || true

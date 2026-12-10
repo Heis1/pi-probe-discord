@@ -16,7 +16,7 @@ Example:
   scripts/release.sh --version 1.0.0 "First stable release"
 
 What it does:
-  1. Verifies the git worktree is clean.
+  1. Verifies a clean main-branch worktree and runs release quality gates.
   2. Derives the next version from debian/changelog unless --version is supplied.
   3. Updates debian/changelog to VERSION-1.
   4. Commits the release metadata.
@@ -24,6 +24,9 @@ What it does:
   6. Builds the .deb with dpkg-buildpackage.
   7. Writes a sha256 checksum file for the .deb.
   8. Creates a GitHub release and uploads both files.
+
+Before releasing, install the isolated review tools:
+  python3 -m pip install -r requirements-dev.txt
 
 Default version bump:
   1.0.0 -> 1.0.1
@@ -38,6 +41,25 @@ require_clean_tree() {
         echo "Git worktree is not clean. Commit or stash changes before releasing." >&2
         exit 1
     fi
+}
+
+require_main_branch() {
+    local branch
+    branch="$(git -C "$ROOT_DIR" branch --show-current)"
+    if [[ "$branch" != "main" ]]; then
+        echo "Releases must be created from main (current branch: ${branch})." >&2
+        exit 1
+    fi
+}
+
+run_quality_gates() {
+    git -C "$ROOT_DIR" diff --check
+    (
+        cd "$ROOT_DIR"
+        python3 -m compileall -q pi_probe_discord tests
+        python3 -m pytest -q
+        python3 -m pip_audit -r requirements.txt
+    )
 }
 
 require_tools() {
@@ -191,6 +213,8 @@ main() {
 
     require_tools
     require_clean_tree
+    require_main_branch
+    run_quality_gates
     require_auth
 
     if git -C "$ROOT_DIR" rev-parse "$tag" >/dev/null 2>&1; then
@@ -220,6 +244,9 @@ main() {
         cd "$(dirname "$artifact")"
         sha256sum "$(basename "$artifact")" > "$(basename "$checksum_artifact")"
     )
+
+    git -C "$ROOT_DIR" push origin main
+    git -C "$ROOT_DIR" push origin "$tag"
 
     gh release create \
         "$tag" \

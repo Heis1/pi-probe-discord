@@ -88,8 +88,8 @@ def test_parse_missing_dpt() -> None:
 
 
 def test_multicast_destination_note() -> None:
-    now = datetime(2026, 5, 2, 12, 0, 0)
-    line = "May  2 11:58:01 host kernel: [UFW BLOCK] IN=eth0 OUT= MAC= SRC=192.168.1.44 DST=224.0.0.1 LEN=44 PROTO=UDP SPT=5353 DPT=5353"
+    now = datetime.now().astimezone()
+    line = f"{now.strftime('%b %e %H:%M:%S')} host kernel: [UFW BLOCK] IN=eth0 OUT= MAC= SRC=192.168.1.44 DST=224.0.0.1 LEN=44 PROTO=UDP SPT=5353 DPT=5353"
     entry = parse_ufw_log_line(line, now=now)
     assert entry is not None
     snapshot = summarize_entries(

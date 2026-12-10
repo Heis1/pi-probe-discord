@@ -11,7 +11,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from textwrap import shorten
-import xml.etree.ElementTree as ET
+from defusedxml import ElementTree as ET
 
 from .models import AppConfig
 from .topology import apply_topology_to_inventory, load_topology_snapshot

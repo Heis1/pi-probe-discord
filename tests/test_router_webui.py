@@ -11,6 +11,14 @@ from tests.test_dashboard import make_config
 
 
 class RouterWebUiTests(unittest.TestCase):
+    def test_collect_router_webui_snapshot_requires_certificate_pin(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config = make_config(Path(tmp))
+            config.router_webui_enabled = True
+            config.router_webui_ca_file = ""
+            with self.assertRaisesRegex(RuntimeError, "certificate pin"):
+                collect_router_webui_snapshot(config, datetime(2026, 7, 18, 18, 0, 0).isoformat())
+
     def test_collect_router_webui_snapshot_uses_pinned_certificate_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             config = make_config(Path(tmp))

@@ -235,6 +235,8 @@ def collect_router_webui_snapshot(config: AppConfig, now_iso: str) -> dict[str, 
             "errors": [],
             "notes": [],
         }
+    if not config.router_webui_ca_file.strip():
+        raise RuntimeError("Router Web UI certificate pin file is required.")
     secrets = load_router_webui_secrets(config)
     session = _RouterWebUiSession(
         base_url=config.router_webui_url.rstrip("/"),

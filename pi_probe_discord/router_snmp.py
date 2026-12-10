@@ -408,14 +408,21 @@ def run_router_snmp_listener_limited(
     max_packet_bytes: int,
     retention_days: int,
     on_event_inserted: Callable[[], None] | None = None,
+    stop_requested: Callable[[], bool] | None = None,
 ) -> None:
     window_start = time.monotonic()
     accepted_in_window = 0
     inserted_since_prune = 0
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.bind((bind_host, bind_port))
+        sock.settimeout(0.2)
         while True:
-            payload, addr = sock.recvfrom(65535)
+            if stop_requested is not None and stop_requested():
+                return
+            try:
+                payload, addr = sock.recvfrom(65535)
+            except socket.timeout:
+                continue
             now_monotonic = time.monotonic()
             if now_monotonic - window_start >= 60:
                 window_start = now_monotonic
