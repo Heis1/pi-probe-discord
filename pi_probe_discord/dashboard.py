@@ -2313,6 +2313,7 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 
   <section class="panel keepalive-section">
     <div class="panel-head"><div><h2>LG Fridge</h2><p>ThinQ cloud status. Controls remain in the ThinQ app.</p></div><div class="panel-stamp" id="lgThinQFreshness"></div></div>
+    <div class="action-row"><button id="lgThinQCheckButton" class="action-button" type="button">Check now</button><div id="lgThinQCheckStatus" class="helper-text"></div></div>
     <div id="lgThinQCards" class="keepalive-grid"></div>
     <div id="lgThinQEmpty" class="empty" style="display:none">LG ThinQ fridge reporting is not configured.</div>
   </section>
@@ -4362,6 +4363,7 @@ document.getElementById('nmapScanButton').addEventListener('click', triggerNmapS
 document.getElementById('speedtestButton').addEventListener('click', triggerSpeedtest);
 document.getElementById('coreCheckButton').addEventListener('click', () => triggerLiveCheck('core'));
 document.getElementById('fortigateCheckButton').addEventListener('click', () => triggerLiveCheck('fortigate'));
+document.getElementById('lgThinQCheckButton').addEventListener('click', () => triggerLiveCheck('lg-thinq'));
 document.getElementById('diagEvidenceToggle').addEventListener('click', () => { diagView = 'evidence'; renderDiagnosis(); });
 document.getElementById('diagActionsToggle').addEventListener('click', () => { diagView = 'actions'; renderDiagnosis(); });
 document.getElementById('diagFocusEvents').addEventListener('click', focusDiagnosisEvents);
@@ -4807,6 +4809,7 @@ def run_dashboard_live_check(check: str) -> dict[str, Any]:
     from .config import load_config
     from .fortigate import collect_fortigate_snapshot
     from .keepalive import run_keepalive
+    from .lg_thinq import collect_lg_thinq_snapshot
 
     config = load_config(require_webhook=False)
     check = check.strip().lower()
@@ -4819,6 +4822,13 @@ def run_dashboard_live_check(check: str) -> dict[str, Any]:
             "ok": bool(state.get("available")),
             "message": "FortiGate check completed." if state.get("available") else str(state.get("error") or "FortiGate check failed."),
             "fortigate": state,
+        }
+    if check == "lg-thinq":
+        state = collect_lg_thinq_snapshot(config)
+        return {
+            "ok": bool(state.get("available")),
+            "message": "LG ThinQ check completed." if state.get("available") else str(state.get("error") or "LG ThinQ check failed."),
+            "lgThinQ": state,
         }
     if check == "core":
         keepalive = run_keepalive(config)
