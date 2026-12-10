@@ -2313,7 +2313,7 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 
   <section class="panel keepalive-section">
     <div class="panel-head"><div><h2>LG Fridge</h2><p>ThinQ cloud status. Controls remain in the ThinQ app.</p></div><div class="panel-stamp" id="lgThinQFreshness"></div></div>
-    <div class="action-row"><button id="lgThinQCheckButton" class="action-button" type="button">Check now</button><div id="lgThinQCheckStatus" class="helper-text"></div></div>
+    <div class="action-row"><button id="lg-thinqCheckButton" class="action-button" type="button">Check now</button><div id="lg-thinqCheckStatus" class="helper-text"></div></div>
     <div id="lgThinQCards" class="keepalive-grid"></div>
     <div id="lgThinQEmpty" class="empty" style="display:none">LG ThinQ fridge reporting is not configured.</div>
   </section>
@@ -4363,7 +4363,7 @@ document.getElementById('nmapScanButton').addEventListener('click', triggerNmapS
 document.getElementById('speedtestButton').addEventListener('click', triggerSpeedtest);
 document.getElementById('coreCheckButton').addEventListener('click', () => triggerLiveCheck('core'));
 document.getElementById('fortigateCheckButton').addEventListener('click', () => triggerLiveCheck('fortigate'));
-document.getElementById('lgThinQCheckButton').addEventListener('click', () => triggerLiveCheck('lg-thinq'));
+document.getElementById('lg-thinqCheckButton').addEventListener('click', () => triggerLiveCheck('lg-thinq'));
 document.getElementById('diagEvidenceToggle').addEventListener('click', () => { diagView = 'evidence'; renderDiagnosis(); });
 document.getElementById('diagActionsToggle').addEventListener('click', () => { diagView = 'actions'; renderDiagnosis(); });
 document.getElementById('diagFocusEvents').addEventListener('click', focusDiagnosisEvents);
