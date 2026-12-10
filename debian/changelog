@@ -1,3 +1,9 @@
+pi-probe-discord (1.2.27-1) unstable; urgency=medium
+
+  * LG ThinQ dashboard integration with hardened service isolation, verified dependencies, and enforced release quality gates
+
+ -- Codex Builder <noreply@example.invalid>  Thu, 10 Dec 2026 23:42:42 +1030
+
 pi-probe-discord (1.2.26-1) unstable; urgency=medium
 
   * Restore the enabled LG ThinQ polling timer after package upgrades.
