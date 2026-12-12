@@ -359,10 +359,6 @@ def _render_summary_card(
     ax.text(0.03, 0.70, label_text, transform=ax.transAxes, color=assessment.color_hex, fontsize=label_font_size, fontweight="bold", va="center")
     ax.text(0.03, 0.39, avg_summary, transform=ax.transAxes, color="#b6c0d0", fontsize=10.4, va="center")
     ax.text(0.58, 0.70, latest_summary, transform=ax.transAxes, color="#e7edf7", fontsize=14.5, fontweight="bold", ha="center", va="center")
-    headline = assessment.headline
-    if len(headline) > 92:
-        headline = headline[:89].rstrip() + "..."
-    ax.text(0.03, 0.12, headline, transform=ax.transAxes, color="#9ca8bc", fontsize=9.4, ha="left", va="bottom")
     ax.text(0.97, 0.70, now.strftime("%H:%M"), transform=ax.transAxes, color="#d9e0ec", fontsize=17, fontweight="bold", ha="right", va="center")
     ax.text(0.97, 0.39, now.strftime("%a %d %b %Z"), transform=ax.transAxes, color="#9ca8bc", fontsize=10.0, ha="right", va="center")
 
@@ -383,17 +379,15 @@ def _render_metric_card(ax: Any, title: str, stats: MetricStats, unit: str, metr
     avg_7d = _fmt_value(stats.avg_7d, unit, precision)
     same_time_avg = _fmt_value(stats.same_time_avg, unit, precision)
     same_time_range = _fmt_range(stats.same_time_low, stats.same_time_high, unit, precision)
-    range_24h = _fmt_range(stats.min_24h, stats.max_24h, unit, precision)
-    range_7d = _fmt_range(stats.min_7d, stats.max_7d, unit, precision)
 
     ax.text(0.05, 0.83, title, transform=ax.transAxes, color="#95a1b5", fontsize=12.5, va="center")
     ax.text(0.05, 0.63, latest, transform=ax.transAxes, color="#f4f7fb", fontsize=19, fontweight="bold", va="center")
     ax.text(0.05, 0.44, comparison, transform=ax.transAxes, color=accent, fontsize=10.1, fontweight="bold", va="center")
-    ax.text(0.05, 0.24, f"slot avg {same_time_avg} · 24h avg {avg_24h}", transform=ax.transAxes, color="#b3bdd0", fontsize=8.9, va="center")
+    ax.text(0.05, 0.24, f"slot {same_time_avg} · 24h {avg_24h}", transform=ax.transAxes, color="#b3bdd0", fontsize=8.9, va="center")
     ax.text(
         0.05,
         0.09,
-        f"slot range {same_time_range} · 7d avg {avg_7d} · 24h range {range_24h} · {stats.same_time_samples} prior days",
+        f"slot range {same_time_range} · 7d {avg_7d}",
         transform=ax.transAxes,
         color="#8f9bb0",
         fontsize=8.1,

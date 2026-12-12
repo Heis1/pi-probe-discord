@@ -88,8 +88,10 @@ def _device_lookup(devices: list[Any] | None) -> dict[str, Any]:
     return {str(_field(device, "ip")): device for device in devices or [] if _field(device, "ip")}
 
 
-def _device_name(device: Any | None, source: str) -> str:
+def _device_name(device: Any | None, source: str, source_labels: dict[str, str] | None = None) -> str:
     if device is None:
+        if source_labels and source_labels.get(source):
+            return source_labels[source]
         return "Unknown LAN device" if _classify_source(source) == "LAN" else "Unknown source"
     return str(_field(device, "name") or _field(device, "hostname") or source)
 
@@ -126,9 +128,10 @@ def _source_row(
     value: int,
     max_value: int,
     device: Any | None,
+    source_labels: dict[str, str] | None = None,
 ) -> None:
     source_kind = _classify_source(source)
-    name = _device_name(device, source)
+    name = _device_name(device, source, source_labels)
     known_color = TEXT if device is not None else WARN
     ax.text(0.05, y, str(rank), color=FAINT, fontsize=12, fontweight="bold", ha="left", va="center")
     ax.text(0.12, y + 0.025, name, color=known_color, fontsize=12.5, fontweight="bold", ha="left", va="center")
@@ -152,9 +155,17 @@ def _build_assessment(snapshot: FirewallSnapshot, devices_by_ip: dict[str, Any] 
     private_ratio = _private_source_ratio(snapshot)
     top_source = snapshot.top_sources[0] if snapshot.top_sources else ("none", 0)
     top_source_kind = _classify_source(top_source[0])
-    top_name = _device_name(devices_by_ip.get(top_source[0]), top_source[0])
+    top_name = _device_name(devices_by_ip.get(top_source[0]), top_source[0], snapshot.source_labels)
 
-    if snapshot.ssh_attempts > 0:
+    if snapshot.expected_dns_blocks and not snapshot.security_blocked_entries:
+        return (
+            "DNS leak protection working",
+            f"{snapshot.expected_dns_blocks} LAN attempts to use external DNS were blocked by the explicit policy; no other security-relevant blocks were recorded.",
+            f"Review {top_name} ({top_source[0]}) only if it should not be attempting direct external DNS.",
+            "#5eead4",
+        )
+
+    if snapshot.external_ssh_attempts > 0:
         return (
             "Investigate SSH probing",
             "Port 22 attempts were blocked in this window.",
@@ -190,11 +201,15 @@ def generate_firewall_chart(snapshot: FirewallSnapshot, chart_path: str, devices
     devices_by_ip = _device_lookup(devices)
     decision, why, action, decision_color = _build_assessment(snapshot, devices_by_ip)
 
-    if snapshot.ssh_attempts > 0:
+    if snapshot.external_ssh_attempts > 0:
         verdict = "SSH probing detected"
         verdict_color = ORANGE
         verdict_detail = "Blocks include destination port 22 attempts."
-    elif len(snapshot.noisy_sources) >= 3 or snapshot.blocked_entries >= 1000:
+    elif snapshot.expected_dns_blocks and not snapshot.security_blocked_entries:
+        verdict = "DNS leaks blocked"
+        verdict_color = "#5eead4"
+        verdict_detail = f"{snapshot.expected_dns_blocks} direct external-DNS request(s) were stopped by policy."
+    elif len(snapshot.external_noisy_sources) >= 3 or snapshot.security_blocked_entries >= 1000:
         verdict = "Noisy but contained"
         verdict_color = WARN
         verdict_detail = "Blocks are concentrated around a small set of sources."
@@ -215,19 +230,19 @@ def generate_firewall_chart(snapshot: FirewallSnapshot, chart_path: str, devices
     _panel(ax_status)
     ax_status.text(0.035, 0.62, verdict.upper(), color=verdict_color, fontsize=20, fontweight="bold", ha="left", va="center")
     ax_status.text(0.035, 0.31, verdict_detail, color=TEXT, fontsize=10.8, ha="left", va="center")
-    _metric(ax_status, 0.42, "Blocked", str(snapshot.blocked_entries), "UFW BLOCK entries")
-    _metric(ax_status, 0.62, "Noisy sources", str(len(snapshot.noisy_sources)), "over threshold", WARN)
-    _metric(ax_status, 0.82, "SSH attempts", str(snapshot.ssh_attempts), "DPT=22 hits", ORANGE)
+    _metric(ax_status, 0.42, "DNS protected", str(snapshot.expected_dns_blocks), "policy blocks", "#5eead4")
+    _metric(ax_status, 0.62, "Security blocks", str(snapshot.security_blocked_entries), "excluding DNS policy", WARN)
+    _metric(ax_status, 0.82, "External SSH", str(snapshot.external_ssh_attempts), "blocked attempts", ORANGE)
 
     ax_sources = figure.add_axes([0.04, 0.34, 0.55, 0.36])
     _panel(ax_sources)
-    ax_sources.text(0.05, 0.90, "Noisy Devices", color=TEXT, fontsize=19, fontweight="bold", ha="left", va="center")
-    ax_sources.text(0.05, 0.80, "Top firewall sources matched against Nmap inventory", color=MUTED, fontsize=10.5, ha="left", va="center")
+    ax_sources.text(0.05, 0.90, "Policy Activity by Device", color=TEXT, fontsize=19, fontweight="bold", ha="left", va="center")
+    ax_sources.text(0.05, 0.80, "Top blocked sources; FortiGate names take priority over inventory matches", color=MUTED, fontsize=10.5, ha="left", va="center")
     top_sources = snapshot.top_sources[:4] or [("none", 0)]
     source_max = max(count for _source, count in top_sources)
     y = 0.68
     for idx, (source, count) in enumerate(top_sources, start=1):
-        _source_row(ax_sources, y, idx, source, count, source_max, devices_by_ip.get(source))
+        _source_row(ax_sources, y, idx, source, count, source_max, devices_by_ip.get(source), snapshot.source_labels)
         y -= 0.19
 
     ax_ports = figure.add_axes([0.62, 0.34, 0.34, 0.36])
@@ -247,7 +262,7 @@ def generate_firewall_chart(snapshot: FirewallSnapshot, chart_path: str, devices
     top_port = snapshot.top_ports[0] if snapshot.top_ports else ("none", 0)
     protocol = f"{snapshot.top_protocols[0][0]} ({snapshot.top_protocols[0][1]})" if snapshot.top_protocols else "n/a"
     interfaces = ", ".join(f"{name}:{count}" for name, count in snapshot.top_inbound_interfaces[:2]) or "none"
-    known_sources = [f"{_device_name(devices_by_ip.get(source), source)} ({source})" for source, _ in snapshot.top_sources[:3]]
+    known_sources = [f"{_device_name(devices_by_ip.get(source), source, snapshot.source_labels)} ({source})" for source, _ in snapshot.top_sources[:3]]
     unknown_sources = [source for source, _ in snapshot.top_sources[:5] if source not in devices_by_ip]
     evidence = f"Top port {top_port[0]} ({top_port[1]}); protocol {protocol}; interfaces {interfaces}; IPv4/IPv6 {snapshot.ipv4_events}/{snapshot.ipv6_events}."
     ax_summary.text(0.035, 0.80, "Assessment", color=TEXT, fontsize=15, fontweight="bold", ha="left", va="center")

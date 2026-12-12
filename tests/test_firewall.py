@@ -49,6 +49,19 @@ def test_classifies_explicit_external_dns_policy_as_enforcement_not_attack() -> 
     assert snapshot.external_noisy_sources == []
 
 
+def test_retains_fortigate_source_name_for_report_rendering() -> None:
+    now = datetime.now().astimezone()
+    entry = parse_ufw_log_line(
+        'type="traffic" subtype="forward" srcip=192.168.10.112 srcname="aron-Yoga-Slim-7-14AKP10" dstip=9.9.9.9 dstport=53 proto=17 action="deny" policyname="BLOCK-EXTERNAL-DNS"',
+        now=now,
+    )
+    assert entry is not None
+    snapshot = summarize_entries(
+        [entry], 24, 5, 1, False, "fortigate", True, UfwStatus(active=True, status_line="Status: active")
+    )
+    assert snapshot.source_labels["192.168.10.112"] == "aron-Yoga-Slim-7-14AKP10"
+
+
 def test_keeps_external_denies_security_relevant() -> None:
     now = datetime.now().astimezone()
     entry = parse_ufw_log_line(

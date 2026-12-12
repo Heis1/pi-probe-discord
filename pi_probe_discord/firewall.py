@@ -50,6 +50,7 @@ class FirewallSnapshot:
     expected_dns_blocks: int
     allowed_entries: int
     top_sources: list[tuple[str, int]]
+    source_labels: dict[str, str]
     top_ports: list[tuple[str, int]]
     top_protocols: list[tuple[str, int]]
     top_inbound_interfaces: list[tuple[str, int]]
@@ -165,6 +166,7 @@ def parse_ufw_log_line(line: str, now: datetime | None = None) -> UfwLogEntry | 
                 action = "ALLOW"
             fields = {
                 "SRC": src,
+                "SRC_NAME": forti.get("srcname", ""),
                 "DST": forti.get("dstip", ""),
                 "DPT": forti.get("dstport", "") or ("22" if is_ssh else ("443" if is_login else "")),
                 "PROTO": forti.get("proto", "unknown"),
@@ -299,6 +301,7 @@ def summarize_entries(
         recent = [entry for entry in recent if entry.action != "ALLOW"]
 
     source_counter: Counter[str] = Counter()
+    source_labels: dict[str, str] = {}
     port_counter: Counter[str] = Counter()
     proto_counter: Counter[str] = Counter()
     inbound_counter: Counter[str] = Counter()
@@ -344,6 +347,9 @@ def summarize_entries(
 
         if src:
             source_counter[src] += 1
+            source_name = entry.fields.get("SRC_NAME", "").strip()
+            if source_name:
+                source_labels[src] = source_name
             v = _ip_version(src)
             if v == 4:
                 ipv4 += 1
@@ -398,6 +404,7 @@ def summarize_entries(
         expected_dns_blocks=expected_dns_blocks,
         allowed_entries=allowed,
         top_sources=source_counter.most_common(top_n),
+        source_labels=source_labels,
         top_ports=port_counter.most_common(top_n),
         top_protocols=proto_counter.most_common(top_n),
         top_inbound_interfaces=inbound_counter.most_common(top_n),
@@ -508,6 +515,7 @@ def format_firewall_snapshot_json(snapshot: FirewallSnapshot) -> str:
                 "ipv6": snapshot.ipv6_events,
             },
             "top_sources": snapshot.top_sources,
+            "source_labels": snapshot.source_labels,
             "top_ports": snapshot.top_ports,
             "top_protocols": snapshot.top_protocols,
             "top_interfaces": snapshot.top_inbound_interfaces,
