@@ -1,3 +1,9 @@
+pi-probe-discord (1.2.30-1) unstable; urgency=medium
+
+  * Harden dashboard refreshes and improve FortiGate reporting
+
+ -- Codex Builder <noreply@example.invalid>  Sun, 13 Dec 2026 01:49:46 +1030
+
 pi-probe-discord (1.2.29-1) unstable; urgency=medium
 
   * Fix LG ThinQ Check now dashboard action
