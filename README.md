@@ -373,6 +373,14 @@ PI_PROBE_FIREWALL_LOG_PATHS="/var/lib/pi-probe-discord/fortigate-syslog/fortigat
 
 Start `pi-probe-discord-fortigate-syslog.service`. In FortiGate **Log & Report → Log Settings**, enable **Send logs to syslog**, set the Pi's address and port `5514`, and use UDP. Start with traffic, UTM, and event logs; denied traffic is useful context and allowed traffic can be intentionally noisy.
 
+`/firewall` is an appliance-first snapshot: it shows each configured FortiGate's read-only SNMP health, separate 60F policy/UTM telemetry, then the Pi's own UFW state and non-loopback listening services. It does not treat the Pi as the network firewall. To include a secondary 30E/FortiWiFi in the event section, configure that appliance to send the same traffic, UTM, and event logs to the Pi, then allow both source addresses:
+
+```ini
+PI_PROBE_FORTIGATE_SYSLOG_ALLOWED_SOURCES="192.168.1.1,192.168.10.2"
+```
+
+Until the secondary device sends syslog, the report deliberately labels its security-event telemetry as unavailable rather than reporting zero events.
+
 ### LG ThinQ refrigerator
 
 Pi Probe can display a configured LG ThinQ refrigerator's current door state, reported compartment temperature setpoints, Express Mode, and (where supplied by the appliance) fresh-air-filter status. It uses LG's official ThinQ Connect cloud API; the dashboard contains the filtered appliance status only, never the personal access token (PAT).

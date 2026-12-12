@@ -33,6 +33,37 @@ def test_parses_fortiwifi_denied_traffic_syslog() -> None:
     assert entry.fields["DPT"] == "22"
 
 
+def test_classifies_explicit_external_dns_policy_as_enforcement_not_attack() -> None:
+    now = datetime.now().astimezone()
+    entry = parse_ufw_log_line(
+        'type="traffic" subtype="forward" srcip=192.168.10.112 srcintf="internal" dstip=9.9.9.9 dstport=53 proto=17 action="deny" policyname="BLOCK-EXTERNAL-DNS"',
+        now=now,
+    )
+    assert entry is not None
+    snapshot = summarize_entries(
+        [entry], 24, 5, 1, False, "fortigate", True, UfwStatus(active=True, status_line="Status: active")
+    )
+    assert snapshot.blocked_entries == 1
+    assert snapshot.expected_dns_blocks == 1
+    assert snapshot.security_blocked_entries == 0
+    assert snapshot.external_noisy_sources == []
+
+
+def test_keeps_external_denies_security_relevant() -> None:
+    now = datetime.now().astimezone()
+    entry = parse_ufw_log_line(
+        'type="traffic" subtype="forward" srcip=8.8.8.8 srcintf="wan1" dstip=192.168.10.1 dstport=22 proto=6 action="deny" policyname="WAN-LOCAL-IN"',
+        now=now,
+    )
+    assert entry is not None
+    snapshot = summarize_entries(
+        [entry], 24, 5, 1, False, "fortigate", True, UfwStatus(active=True, status_line="Status: active")
+    )
+    assert snapshot.security_blocked_entries == 1
+    assert snapshot.external_noisy_sources == [("8.8.8.8", 1)]
+    assert snapshot.external_ssh_attempts == 1
+
+
 def test_tracks_accepted_ssh_activity_details() -> None:
     now = datetime.now().astimezone()
     entry = parse_ufw_log_line(

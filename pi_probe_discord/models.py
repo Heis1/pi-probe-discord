@@ -162,6 +162,9 @@ class SpeedResult:
     upload_mbps: float | None = None
     ping_ms: float | None = None
     chart_generated: bool = False
+    # A fallback client can produce a valid result against a different test
+    # method/server, but it must not be compared to the native Ookla baseline.
+    comparable: bool = True
     warnings: list[str] = field(default_factory=list)
 
 

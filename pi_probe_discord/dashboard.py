@@ -394,7 +394,7 @@ def build_network_diagnosis(
         )
         indicators.append(f"Extender-like device(s) currently visible in inventory: {visible}.")
     elif nmap_rows:
-        indicators.append("No additional unmanaged access point is visible in the current inventory.")
+        indicators.append("No extender-like device is present in this scan. This does not rule out unmanaged access points outside the configured scan scope.")
 
     recommendations = [
         "Run a fresh Nmap scan and compare whether monitored infrastructure and servers remain present.",

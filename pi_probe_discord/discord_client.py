@@ -58,6 +58,10 @@ def build_embed(
         title = "⏳ Building Local Baseline"
         color = 16766720
         description = plain_summary
+    elif not speed_result.comparable:
+        title = "⚠️ Internet Measurement Fallback"
+        color = 16766720
+        description = "Internet measurement completed with a fallback client. It is informational and was not compared with your usual-speed baseline."
     elif assessment.label == "INTERNET SLOWER THAN NORMAL":
         title = "⚠️ Internet Slower Than Usual"
     elif assessment.label == "INTERNET DEGRADED":
@@ -173,7 +177,7 @@ def build_embed(
             )
 
     if firewall_snapshot is not None:
-        status_value = "UFW active" if firewall_snapshot.status.active else "UFW inactive"
+        status_value = "Pi UFW active" if firewall_snapshot.status.active else "Pi UFW inactive"
         policy_value = f"{firewall_snapshot.status.default_incoming} in / {firewall_snapshot.status.default_outgoing} out"
         top_sources = ", ".join(f"{src} ({count})" for src, count in firewall_snapshot.top_sources[:3]) or "None"
         top_ports = ", ".join(f"{port} ({count})" for port, count in firewall_snapshot.top_ports[:3]) or "None"
@@ -186,7 +190,8 @@ def build_embed(
         fields.extend(
             [
                 {"name": "Firewall / Status", "value": f"{status_value} · {policy_value}"[:1024], "inline": False},
-                {"name": "Firewall / Last 24h", "value": f"{firewall_snapshot.total_entries} events · {firewall_snapshot.blocked_entries} denied · {firewall_snapshot.allowed_entries} allowed"[:1024], "inline": True},
+                {"name": "Firewall / Last 24h", "value": f"{firewall_snapshot.total_entries} events · {firewall_snapshot.security_blocked_entries} security-relevant blocks · {firewall_snapshot.allowed_entries} allowed"[:1024], "inline": True},
+                {"name": "Firewall / DNS enforcement", "value": f"{firewall_snapshot.expected_dns_blocks} external-DNS attempt(s) blocked by policy"[:1024], "inline": True},
                 {"name": "Firewall / Admin access", "value": f"{firewall_snapshot.auth_failures} failed logins · {firewall_snapshot.auth_successes} successful logins · {firewall_snapshot.ssh_sessions} accepted SSH events"[:1024], "inline": True},
                 {"name": "Firewall / Top sources", "value": top_sources[:1024], "inline": False},
                 {"name": "Firewall / Top ports", "value": top_ports[:1024], "inline": False},

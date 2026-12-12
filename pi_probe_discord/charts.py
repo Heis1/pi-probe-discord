@@ -347,7 +347,8 @@ def _render_summary_card(
         f"{_fmt_value(up.same_time_avg, 'Mbps')} ↑ | "
         f"{_fmt_value(ping.same_time_avg, 'ms', 0)}"
     )
-    fallback_summary = f"24h avg: {_fmt_value(down.avg_24h, 'Mbps')} ↓ | {_fmt_value(up.avg_24h, 'Mbps')} ↑ | {_fmt_value(ping.avg_24h, 'ms', 0)}"
+    # The summary card is intentionally sparse.  At Discord's scaled image
+    # size, a third metrics line collided with the explanatory headline.
     label_text = assessment.label
     label_font_size = 20
     if len(label_text) > 22:
@@ -355,16 +356,15 @@ def _render_summary_card(
     if len(label_text) > 30:
         label_text = label_text[:27].rstrip() + "..."
 
-    ax.text(0.03, 0.68, label_text, transform=ax.transAxes, color=assessment.color_hex, fontsize=label_font_size, fontweight="bold", va="center")
-    ax.text(0.03, 0.34, avg_summary, transform=ax.transAxes, color="#b6c0d0", fontsize=10.8, va="center")
-    ax.text(0.03, 0.18, fallback_summary, transform=ax.transAxes, color="#8996ab", fontsize=9.3, va="center")
-    ax.text(0.58, 0.68, latest_summary, transform=ax.transAxes, color="#e7edf7", fontsize=14.5, fontweight="bold", ha="center", va="center")
+    ax.text(0.03, 0.70, label_text, transform=ax.transAxes, color=assessment.color_hex, fontsize=label_font_size, fontweight="bold", va="center")
+    ax.text(0.03, 0.39, avg_summary, transform=ax.transAxes, color="#b6c0d0", fontsize=10.4, va="center")
+    ax.text(0.58, 0.70, latest_summary, transform=ax.transAxes, color="#e7edf7", fontsize=14.5, fontweight="bold", ha="center", va="center")
     headline = assessment.headline
     if len(headline) > 92:
         headline = headline[:89].rstrip() + "..."
-    ax.text(0.03, 0.08, headline, transform=ax.transAxes, color="#9ca8bc", fontsize=9.4, ha="left", va="bottom")
-    ax.text(0.97, 0.68, now.strftime("%H:%M"), transform=ax.transAxes, color="#d9e0ec", fontsize=17, fontweight="bold", ha="right", va="center")
-    ax.text(0.97, 0.30, now.strftime("%a %d %b %Z"), transform=ax.transAxes, color="#9ca8bc", fontsize=10.5, ha="right", va="center")
+    ax.text(0.03, 0.12, headline, transform=ax.transAxes, color="#9ca8bc", fontsize=9.4, ha="left", va="bottom")
+    ax.text(0.97, 0.70, now.strftime("%H:%M"), transform=ax.transAxes, color="#d9e0ec", fontsize=17, fontweight="bold", ha="right", va="center")
+    ax.text(0.97, 0.39, now.strftime("%a %d %b %Z"), transform=ax.transAxes, color="#9ca8bc", fontsize=10.0, ha="right", va="center")
 
 
 def _render_metric_card(ax: Any, title: str, stats: MetricStats, unit: str, metric_key: str) -> None:

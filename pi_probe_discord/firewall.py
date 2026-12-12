@@ -46,6 +46,8 @@ class FirewallSnapshot:
     status: UfwStatus
     total_entries: int
     blocked_entries: int
+    security_blocked_entries: int
+    expected_dns_blocks: int
     allowed_entries: int
     top_sources: list[tuple[str, int]]
     top_ports: list[tuple[str, int]]
@@ -54,8 +56,10 @@ class FirewallSnapshot:
     ipv4_events: int
     ipv6_events: int
     noisy_sources: list[tuple[str, int]]
+    external_noisy_sources: list[tuple[str, int]]
     noisy_ports: list[tuple[str, int]]
     ssh_attempts: int
+    external_ssh_attempts: int
     dns_attempts: int
     notes: list[str]
     log_source: str
@@ -159,7 +163,14 @@ def parse_ufw_log_line(line: str, now: datetime | None = None) -> UfwLogEntry | 
                 action = "BLOCK"
             elif action in {"ACCEPT", "ALLOW", "PASSED"}:
                 action = "ALLOW"
-            fields = {"SRC": src, "DST": forti.get("dstip", ""), "DPT": forti.get("dstport", "") or ("22" if is_ssh else ("443" if is_login else "")), "PROTO": forti.get("proto", "unknown"), "IN": forti.get("srcintf", "unknown")}
+            fields = {
+                "SRC": src,
+                "DST": forti.get("dstip", ""),
+                "DPT": forti.get("dstport", "") or ("22" if is_ssh else ("443" if is_login else "")),
+                "PROTO": forti.get("proto", "unknown"),
+                "IN": forti.get("srcintf", "unknown"),
+                "POLICY": forti.get("policyname", ""),
+            }
             return UfwLogEntry(timestamp=now, action=action, raw=line, fields={key: value for key, value in fields.items() if value})
         if "UFW" not in line:
             return None
@@ -195,6 +206,23 @@ def _is_private_or_lan(ip: str) -> bool:
         return value.is_private or value.is_loopback or value.is_link_local
     except ValueError:
         return False
+
+
+def _is_expected_external_dns_block(entry: UfwLogEntry) -> bool:
+    """Recognise the deliberate FortiGate DNS-leak-prevention policy.
+
+    A normal endpoint trying a public resolver is worth reporting as policy
+    enforcement, but it is not an intrusion attempt and must not trigger an
+    attack alert.
+    """
+    return (
+        entry.action == "BLOCK"
+        and entry.fields.get("POLICY") == "BLOCK-EXTERNAL-DNS"
+        and entry.fields.get("DPT") == "53"
+        and _is_private_or_lan(entry.fields.get("SRC", ""))
+        and bool(entry.fields.get("DST"))
+        and not _is_private_or_lan(entry.fields.get("DST", ""))
+    )
 
 
 def _ssh_session_detail(entry: UfwLogEntry) -> dict[str, str]:
@@ -275,10 +303,13 @@ def summarize_entries(
     proto_counter: Counter[str] = Counter()
     inbound_counter: Counter[str] = Counter()
     blocked = 0
+    security_blocked = 0
+    expected_dns_blocks = 0
     allowed = 0
     ipv4 = 0
     ipv6 = 0
     ssh_attempts = 0
+    external_ssh_attempts = 0
     dns_attempts = 0
     auth_failures = auth_successes = ssh_sessions = 0
     ssh_session_details: list[dict[str, str]] = []
@@ -287,6 +318,10 @@ def summarize_entries(
     for entry in recent:
         if entry.action in {"BLOCK", "AUTH_FAIL"}:
             blocked += 1
+            if _is_expected_external_dns_block(entry):
+                expected_dns_blocks += 1
+            else:
+                security_blocked += 1
         if entry.action == "ALLOW":
             allowed += 1
         if entry.action == "AUTH_FAIL":
@@ -322,6 +357,8 @@ def summarize_entries(
 
         if dpt == "22":
             ssh_attempts += 1
+            if src and not _is_private_or_lan(src):
+                external_ssh_attempts += 1
         if dpt == "53":
             dns_attempts += 1
         if dst and (dst.startswith("224.0.0.") or dst.startswith("239.")):
@@ -329,6 +366,7 @@ def summarize_entries(
 
     noisy_sources = [(src, count) for src, count in source_counter.items() if count >= noisy_source_threshold]
     noisy_sources.sort(key=lambda x: x[1], reverse=True)
+    external_noisy_sources = [(src, count) for src, count in noisy_sources if not _is_private_or_lan(src)]
     noisy_ports = [(port, count) for port, count in port_counter.items() if count >= noisy_source_threshold]
     noisy_ports.sort(key=lambda x: x[1], reverse=True)
 
@@ -345,6 +383,8 @@ def summarize_entries(
                 notes.append(f"External scan candidate: {src} ({count} events)")
     if noisy_ports:
         notes.append("Repeated blocked traffic on destination ports detected")
+    if expected_dns_blocks:
+        notes.insert(0, f"External-DNS policy blocked {expected_dns_blocks} attempted DNS leak(s) from LAN devices")
     if not notes and blocked > 0:
         notes.append("Blocked traffic is not automatically bad. It often means the firewall is doing its job.")
 
@@ -354,6 +394,8 @@ def summarize_entries(
         status=status,
         total_entries=len(recent),
         blocked_entries=blocked,
+        security_blocked_entries=security_blocked,
+        expected_dns_blocks=expected_dns_blocks,
         allowed_entries=allowed,
         top_sources=source_counter.most_common(top_n),
         top_ports=port_counter.most_common(top_n),
@@ -362,8 +404,10 @@ def summarize_entries(
         ipv4_events=ipv4,
         ipv6_events=ipv6,
         noisy_sources=noisy_sources[:top_n],
+        external_noisy_sources=external_noisy_sources[:top_n],
         noisy_ports=noisy_ports[:top_n],
         ssh_attempts=ssh_attempts,
+        external_ssh_attempts=external_ssh_attempts,
         dns_attempts=dns_attempts,
         notes=notes[:6],
         log_source=log_source,
@@ -407,7 +451,8 @@ def format_firewall_snapshot_text(snapshot: FirewallSnapshot, detailed: bool = T
         f"Logging: {snapshot.status.logging}",
         f"Recent period: {snapshot.window_hours}h",
         "",
-        f"Blocks: {snapshot.blocked_entries}",
+        f"Blocks: {snapshot.blocked_entries} ({snapshot.security_blocked_entries} security-relevant)",
+        f"External-DNS policy blocks: {snapshot.expected_dns_blocks}",
         f"Allows logged: {snapshot.allowed_entries}",
     ]
 
@@ -456,6 +501,8 @@ def format_firewall_snapshot_json(snapshot: FirewallSnapshot) -> str:
             "totals": {
                 "entries": snapshot.total_entries,
                 "blocked": snapshot.blocked_entries,
+                "security_blocked": snapshot.security_blocked_entries,
+                "expected_dns_blocks": snapshot.expected_dns_blocks,
                 "allowed": snapshot.allowed_entries,
                 "ipv4": snapshot.ipv4_events,
                 "ipv6": snapshot.ipv6_events,
@@ -465,8 +512,10 @@ def format_firewall_snapshot_json(snapshot: FirewallSnapshot) -> str:
             "top_protocols": snapshot.top_protocols,
             "top_interfaces": snapshot.top_inbound_interfaces,
             "noisy_sources": snapshot.noisy_sources,
+            "external_noisy_sources": snapshot.external_noisy_sources,
             "noisy_ports": snapshot.noisy_ports,
             "ssh_attempts": snapshot.ssh_attempts,
+            "external_ssh_attempts": snapshot.external_ssh_attempts,
             "dns_attempts": snapshot.dns_attempts,
             "notes": snapshot.notes,
             "log_source": snapshot.log_source,

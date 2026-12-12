@@ -5,12 +5,31 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from pi_probe_discord.app import _reporting_enabled_for_mode, run_mode, run_router_listener
+from pi_probe_discord.app import _format_firewall_appliance_report, _reporting_enabled_for_mode, run_mode, run_router_listener
+from pi_probe_discord.firewall import UfwStatus, summarize_entries
 from pi_probe_discord.models import SpeedResult
 from tests.test_dashboard import make_config
 
 
 class AppTests(unittest.TestCase):
+    def test_firewall_report_keeps_60f_30e_and_pi_sections_distinct(self) -> None:
+        snapshot = summarize_entries(
+            [], 24, 5, 10, False, "fortigate.log", True, UfwStatus(active=True, status_line="Status: active")
+        )
+        report = _format_firewall_appliance_report(
+            snapshot,
+            {
+                "snmp": {"enabled": True, "available": True, "host": "192.168.1.1", "metrics": {"fortiOS": "v7", "cpuPercent": 8.0, "memoryPercent": 42.0, "sessions": 100, "uptime": "10 days", "ipsDatabase": "1.2"}},
+                "secondary": {"enabled": True, "available": False, "error": "timeout"},
+                "security": {"available": True, "windowHours": 24, "counts": {"firewall_deny": 2}},
+            },
+            host_listeners=["tcp 192.168.1.51:8088"],
+        )
+        self.assertIn("FortiGate-60F: online", report)
+        self.assertIn("FortiGate-30E: unavailable", report)
+        self.assertIn("Pi host firewall and exposed services", report)
+        self.assertIn("tcp 192.168.1.51:8088", report)
+
     def test_report_modes_can_limit_discord_to_speedtests(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             config = make_config(Path(tmp))

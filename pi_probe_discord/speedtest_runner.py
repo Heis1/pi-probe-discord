@@ -75,6 +75,7 @@ def _fallback_speedtest_cli() -> SpeedResult:
             download_mbps=download,
             upload_mbps=upload,
             ping_ms=ping,
+            comparable=False,
             warnings=["Used speedtest-cli fallback"],
         )
     except Exception as exc:
@@ -91,6 +92,7 @@ def run_speedtest_measurement() -> SpeedResult:
         # runnable-looking binary that aborts at startup.
         fallback = _fallback_speedtest_cli()
         if fallback.ok:
+            fallback.comparable = False
             fallback.warnings.insert(0, f"Ookla Speedtest failed: {'; '.join(official_result.warnings)}")
             return fallback
         official_result.warnings.extend(fallback.warnings)
@@ -99,6 +101,7 @@ def run_speedtest_measurement() -> SpeedResult:
     if speedtest is None:
         fallback = _fallback_speedtest_cli()
         if fallback.ok:
+            fallback.comparable = False
             return fallback
         return SpeedResult(ok=False, summary="Speedtest module not installed.", warnings=["python speedtest module unavailable", *fallback.warnings])
 
@@ -113,12 +116,14 @@ def run_speedtest_measurement() -> SpeedResult:
     except speedtest.SpeedtestException as exc:  # type: ignore[attr-defined]
         fallback = _fallback_speedtest_cli()
         if fallback.ok:
+            fallback.comparable = False
             fallback.warnings.insert(0, f"python speedtest failed: {exc}")
             return fallback
         return SpeedResult(ok=False, summary="Speedtest failed.", warnings=[str(exc), *fallback.warnings])
     except Exception as exc:
         fallback = _fallback_speedtest_cli()
         if fallback.ok:
+            fallback.comparable = False
             fallback.warnings.insert(0, f"python speedtest failed: {exc}")
             return fallback
         return SpeedResult(ok=False, summary="Unexpected speedtest error.", warnings=[str(exc), *fallback.warnings])

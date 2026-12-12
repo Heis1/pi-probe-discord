@@ -100,6 +100,22 @@ def make_config(base_dir: Path) -> AppConfig:
 
 
 class DiscordClientTests(unittest.TestCase):
+    def test_fallback_measurement_is_not_presented_as_a_slowdown(self) -> None:
+        config = make_config(Path(tempfile.mkdtemp()))
+        payload = build_embed(
+            config=config,
+            hostname="probe-host",
+            run_at_local="2026-06-06 12:00:00 ACST",
+            history={"download": [{"x": "2026-06-06T12:00:00", "y": 500.0}]},
+            update_result=UpdateResult(ok=True, summary="ok"),
+            pihole_result=PiholeResult(),
+            speed_result=SpeedResult(ok=True, summary="fallback", download_mbps=200, upload_mbps=40, ping_ms=35, comparable=False),
+            include_diagnostics=False,
+        )
+        embed = payload["embeds"][0]
+        self.assertEqual(embed["title"], "⚠️ Internet Measurement Fallback")
+        self.assertIn("not compared", embed["description"])
+
     def test_build_embed_includes_dashboard_link_and_summary(self) -> None:
         config = make_config(Path(tempfile.mkdtemp()))
         payload = build_embed(

@@ -115,7 +115,7 @@ class PiProbeDiscordBot(discord.Client):
         async def fullreport(interaction: discord.Interaction) -> None:
             await self.handle_service_start(interaction, START_FULLREPORT_COMMAND, FULLREPORT_STARTED_MESSAGE, "fullreport")
 
-        @self.tree.command(name="firewall", description="Show current firewall snapshot.")
+        @self.tree.command(name="firewall", description="Show the FortiGate 60F/30E and Pi security snapshot.")
         async def firewall(interaction: discord.Interaction) -> None:
             await self.handle_firewall_report(interaction)
 
@@ -255,14 +255,9 @@ class PiProbeDiscordBot(discord.Client):
             self.logger.error("Timed out rendering firewall chart for %s", username)
         except RuntimeError as exc:
             self.logger.error("Firewall chart unavailable for %s: %s", username, exc)
-        await interaction.followup.send(
-            content=f"```text\n{report[:1900]}\n```",
-            file=chart,
-        )
-
         if len(report) > 1900:
             report = report[:1900] + "\n..."
-        await interaction.followup.send(f"```text\n{report}\n```")
+        await interaction.followup.send(content=f"```text\n{report}\n```", file=chart)
 
     async def handle_router_report(self, interaction: discord.Interaction) -> None:
         user = interaction.user

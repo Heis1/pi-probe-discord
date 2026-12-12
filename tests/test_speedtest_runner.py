@@ -43,6 +43,7 @@ class SpeedtestRunnerTests(unittest.TestCase):
         self.assertTrue(result.ok)
         self.assertEqual(result.summary, "fallback ok")
         self.assertIn("native abort", result.warnings[0])
+        self.assertFalse(result.comparable)
 
 
 if __name__ == "__main__":

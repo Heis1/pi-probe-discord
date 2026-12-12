@@ -48,7 +48,6 @@ from .keepalive import run_keepalive
 from .fortigate import collect_fortigate_snapshot
 from .lg_thinq import collect_lg_thinq_snapshot
 from .wan_bandwidth import collect_wan_bandwidth
-from .wan_bandwidth import collect_wan_bandwidth
 from .smtp_log_receiver import run_smtp_log_receiver
 from .fortigate_syslog import backfill_wan_talkers, run_fortigate_syslog_receiver
 from .bot_reporter import post_bot_report
@@ -132,17 +131,17 @@ def _build_firewall_alert_payload(
 
 def _evaluate_firewall_alert(snapshot, config) -> list[str]:
     reasons: list[str] = []
-    if snapshot.blocked_entries >= config.firewall_alert_min_blocks:
+    if snapshot.security_blocked_entries >= config.firewall_alert_min_blocks:
         reasons.append(
-            f"Blocked entries {snapshot.blocked_entries} >= threshold {config.firewall_alert_min_blocks}"
+            f"Security-relevant blocked entries {snapshot.security_blocked_entries} >= threshold {config.firewall_alert_min_blocks}"
         )
-    if snapshot.ssh_attempts >= config.firewall_alert_min_ssh_attempts:
+    if snapshot.external_ssh_attempts >= config.firewall_alert_min_ssh_attempts:
         reasons.append(
-            f"SSH attempts {snapshot.ssh_attempts} >= threshold {config.firewall_alert_min_ssh_attempts}"
+            f"External SSH attempts {snapshot.external_ssh_attempts} >= threshold {config.firewall_alert_min_ssh_attempts}"
         )
-    if len(snapshot.noisy_sources) >= config.firewall_alert_min_noisy_sources:
+    if len(snapshot.external_noisy_sources) >= config.firewall_alert_min_noisy_sources:
         reasons.append(
-            f"Noisy sources {len(snapshot.noisy_sources)} >= threshold {config.firewall_alert_min_noisy_sources}"
+            f"Noisy external sources {len(snapshot.external_noisy_sources)} >= threshold {config.firewall_alert_min_noisy_sources}"
         )
     return reasons
 
@@ -191,7 +190,12 @@ def run_mode(mode: str) -> int:
     if mode in {"full", "speedtest-only"}:
         speed_result = run_speedtest_measurement()
 
-    save_run_record(config, build_run_record(run_at, hostname, update_result, pihole_result, speed_result))
+    record = build_run_record(run_at, hostname, update_result, pihole_result, speed_result)
+    if speed_result.ok and not speed_result.comparable:
+        # Keep the operational record and warning, but do not poison the
+        # native-Ookla history with a fallback-client measurement.
+        record.download_mbps = record.upload_mbps = record.ping_ms = None
+    save_run_record(config, record)
 
     history = load_history_from_db(config, run_at)
     run_rows = load_probe_runs_from_db(config, run_at, days=30)
@@ -202,7 +206,7 @@ def run_mode(mode: str) -> int:
             pihole_hourly_warning = message
         export_nmap_inventory_json(config, run_at)
 
-    if mode in {"full", "speedtest-only"} and speed_result.ok:
+    if mode in {"full", "speedtest-only"} and speed_result.ok and speed_result.comparable:
         chart_generator = generate_premium_dashboard if config.dashboard_style == "premium" else generate_chart
         chart_ok, chart_message = chart_generator(history, run_at, config.chart_file, speed_result)
         speed_result.chart_generated = chart_ok
@@ -393,9 +397,109 @@ def render_firewall_report(window_hours: int | None = None, as_json: bool = Fals
         log_paths=config.firewall_log_paths,
     )
     snapshot = collect_firewall_snapshot(firewall_config)
+    fortigates = collect_fortigate_snapshot(config)
     if as_json:
-        return format_firewall_snapshot_json(snapshot)
-    return format_firewall_snapshot_text(snapshot, detailed=True)
+        payload = json.loads(format_firewall_snapshot_json(snapshot))
+        payload["fortigates"] = fortigates
+        return json.dumps(payload, indent=2)
+    return _format_firewall_appliance_report(snapshot, fortigates)
+
+
+def _format_fortigate_appliance(name: str, snapshot: dict, *, security: dict | None = None) -> list[str]:
+    """Render one FortiGate without ever exposing credentials or tokens."""
+    if not snapshot.get("enabled"):
+        return [f"{name}: not configured"]
+    if not snapshot.get("available"):
+        detail = str(snapshot.get("error") or "No response")
+        return [f"{name}: unavailable — {detail[:180]}"]
+    metrics = snapshot.get("metrics") if isinstance(snapshot.get("metrics"), dict) else {}
+    def value(key: str, suffix: str = "") -> str:
+        current = metrics.get(key)
+        if current is None or current == "":
+            return "unavailable"
+        if isinstance(current, float) and current.is_integer():
+            current = int(current)
+        return f"{current}{suffix}"
+    lines = [
+        f"{name}: online · {snapshot.get('host', 'address unavailable')}",
+        f"  FortiOS: {value('fortiOS')} · CPU {value('cpuPercent', '%')} · Memory {value('memoryPercent', '%')} · Sessions {value('sessions')}",
+        f"  Uptime: {value('uptime')} · IPS database: {value('ipsDatabase')}",
+    ]
+    if security is not None:
+        if not security.get("available"):
+            lines.append("  Security telemetry: unavailable (no 60F syslog received)")
+        else:
+            counts = security.get("counts") if isinstance(security.get("counts"), dict) else {}
+            labels = {
+                "management_login_failure": "failed admin logins",
+                "ips_prevention": "IPS prevented",
+                "malware_prevention": "malware prevented",
+                "dns_bypass_block": "DNS-over-HTTPS blocked",
+                "application_control_block": "application-control blocks",
+            }
+            signal = [f"{label}: {counts.get(key, 0)}" for key, label in labels.items()]
+            lines.append(f"  Security telemetry ({security.get('windowHours', 24)}h): " + " · ".join(signal))
+    return lines
+
+
+def _listening_service_summary() -> tuple[list[str], str | None]:
+    """Return non-secret local listeners; policy enforcement is reported separately."""
+    try:
+        result = subprocess.run(
+            ["ss", "-H", "-lntu"], text=True, capture_output=True, check=False, timeout=4
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return [], f"could not inspect listeners: {exc}"
+    if result.returncode:
+        return [], (result.stderr or "ss failed").strip()[:180]
+    network: list[str] = []
+    loopback: list[str] = []
+    for raw in result.stdout.splitlines():
+        columns = raw.split()
+        if len(columns) < 5:
+            continue
+        protocol, local_address = columns[0].lower(), columns[4]
+        item = f"{protocol} {local_address}"
+        if local_address.startswith(("127.", "[::1]", "::1", "localhost:")):
+            loopback.append(item)
+        else:
+            network.append(item)
+    return sorted(set(network)), None if network or loopback else "no TCP/UDP listeners found"
+
+
+def _format_firewall_appliance_report(snapshot, fortigates: dict, host_listeners: list[str] | None = None, listener_error: str | None = None) -> str:
+    """A clear appliance-first report for the Discord /firewall command."""
+    lines = ["Firewall & Security Snapshot", "", "FortiGate appliances (read-only SNMP):"]
+    primary = fortigates.get("snmp") if isinstance(fortigates.get("snmp"), dict) else {}
+    secondary = fortigates.get("secondary") if isinstance(fortigates.get("secondary"), dict) else {}
+    security = fortigates.get("security") if isinstance(fortigates.get("security"), dict) else None
+    lines.extend(_format_fortigate_appliance("FortiGate-60F", primary, security=security))
+    lines.extend(_format_fortigate_appliance("FortiGate-30E", secondary))
+    lines.append("  30E security events: SNMP health is included; configure 30E syslog to the Pi for policy, IPS, and admin-login event counts.")
+    lines.extend([
+        "",
+        f"60F policy enforcement ({snapshot.window_hours}h):",
+        f"  {snapshot.expected_dns_blocks} external-DNS request(s) blocked by BLOCK-EXTERNAL-DNS (expected leak protection)",
+        f"  {snapshot.security_blocked_entries} other security-relevant block(s) · {snapshot.external_ssh_attempts} external SSH attempt(s)",
+    ])
+    if snapshot.external_noisy_sources:
+        lines.append("  Noisy external sources: " + ", ".join(f"{source} ({count})" for source, count in snapshot.external_noisy_sources[:3]))
+    else:
+        lines.append("  No noisy external sources met the alert threshold.")
+    if host_listeners is None:
+        host_listeners, listener_error = _listening_service_summary()
+    listener_text = ", ".join(host_listeners[:12]) if host_listeners else (listener_error or "none")
+    lines.extend([
+        "",
+        "Pi host firewall and exposed services (supplemental, not a FortiGate):",
+        f"  {'active' if snapshot.status.active else 'inactive'} · default {snapshot.status.default_incoming} in / {snapshot.status.default_outgoing} out · logging {snapshot.status.logging}",
+        f"  Non-loopback listeners: {listener_text}",
+        "  Listener presence does not itself mean Internet exposure; FortiGate and UFW policy decide reachability.",
+        f"  Sources: {snapshot.log_source}",
+    ])
+    if snapshot.notes:
+        lines.append("  Note: " + snapshot.notes[0])
+    return "\n".join(lines)
 
 
 def render_firewall_chart(output_path: str | None = None, window_hours: int | None = None) -> str:
