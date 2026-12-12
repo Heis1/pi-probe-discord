@@ -17,6 +17,8 @@ import re
 import sqlite3
 import ssl
 import subprocess
+import threading
+import time
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -50,6 +52,33 @@ DIAGNOSIS_DECISION_WINDOW_HOURS = 8
 DASHBOARD_ACTION_MAX_BODY_BYTES = 16 * 1024
 DASHBOARD_SESSION_COOKIE = "pi_probe_dashboard_session"
 DASHBOARD_SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
+
+
+class DashboardPayloadCache:
+    """Prevent simultaneous browser polls from rebuilding identical payloads."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._payload: dict[str, Any] | None = None
+        self._refreshed_at = 0.0
+
+    def get(self, loader: Any, ttl_seconds: float) -> dict[str, Any] | None:
+        now = time.monotonic()
+        if self._payload is not None and now - self._refreshed_at < ttl_seconds:
+            return self._payload
+        if not self._lock.acquire(blocking=False):
+            return self._payload
+        try:
+            now = time.monotonic()
+            if self._payload is not None and now - self._refreshed_at < ttl_seconds:
+                return self._payload
+            payload = loader()
+            if isinstance(payload, dict):
+                self._payload = payload
+                self._refreshed_at = time.monotonic()
+            return self._payload
+        finally:
+            self._lock.release()
 
 
 @dataclass
@@ -2412,6 +2441,7 @@ let wanBandwidth = {};
 let wanPayload = { points: [], current: {}, stats: {} };
 let wanPeriod = '5m';
 let wanFetchInFlight = false;
+let wanCurrentInFlight = false;
 let inventory = {};
 let topology = {};
 let stats = {};
@@ -3130,8 +3160,11 @@ async function fetchWanBandwidth(period = wanPeriod) {
   finally { wanFetchInFlight = false; }
 }
 async function fetchWanCurrent() {
+  if (wanCurrentInFlight) return;
+  wanCurrentInFlight = true;
   try { const response = await fetch('/api/wan-bandwidth/current', { cache: 'no-store' }); if (!response.ok) throw new Error(`HTTP ${response.status}`); const current = await response.json(); setText('wanDownload', formatRate(current.downloadMbps)); setText('wanUpload', formatRate(current.uploadMbps)); setText('wanFreshness', current.lastSuccessAt ? `Last reading ${formatFreshness(current.lastSuccessAt, true)}` : 'No successful reading'); setText('wanStatus', current.available ? `Live · ${current.interface || 'wan1'} · ifIndex ${current.interfaceIndex ?? 'Unavailable'}` : (current.status || 'Unavailable')); }
   catch (_) { /* Keep the latest readable rate during a transient request failure. */ }
+  finally { wanCurrentInFlight = false; }
 }
 function renderFirewallSignal() {
   const shell = document.getElementById('securityShell');
@@ -4687,9 +4720,9 @@ def load_dashboard_data_payload(output_path: str) -> dict[str, Any]:
         )
     except Exception:
         pass
-    # Firewall input is bounded by the log-rotation policy and recent-tail
-    # reader, so it is safe to refresh this security signal for each browser
-    # poll without rebuilding historical charts or inventory.
+    # Firewall collection is bounded, but still includes a system command and
+    # log parsing. The HTTP server caches this complete payload so browser
+    # polls do not repeat the work concurrently.
     if config.firewall_enabled:
         try:
             nmap_rows, _ = _load_nmap_inventory_rows(config)
@@ -4979,6 +5012,24 @@ def serve_interactive_dashboard(
     status_path = directory / STATUS_FILE_NAME
     from .config import load_config
     config = load_config(require_webhook=False)
+    payload_cache = DashboardPayloadCache()
+    payload_cache_ttl_seconds = max(15, min(int(config.dashboard_refresh_seconds), 60))
+
+    def embedded_payload() -> dict[str, Any]:
+        """Fast fallback used only while the first live payload is loading."""
+        html = file_path.read_text(encoding="utf-8")
+        marker = '<script id="dashboard-payload" type="application/json">'
+        start = html.find(marker)
+        if start < 0:
+            raise RuntimeError("Dashboard payload is unavailable")
+        start += len(marker)
+        end = html.find("</script>", start)
+        if end < 0:
+            raise RuntimeError("Dashboard payload is incomplete")
+        value = json.loads(html[start:end])
+        if not isinstance(value, dict):
+            raise RuntimeError("Dashboard payload is invalid")
+        return value
 
     class DashboardHandler(SimpleHTTPRequestHandler):
         def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -5100,7 +5151,12 @@ def serve_interactive_dashboard(
                 return
             if request_path == "/api/dashboard/data":
                 try:
-                    payload = load_dashboard_data_payload(str(file_path))
+                    payload = payload_cache.get(
+                        lambda: load_dashboard_data_payload(str(file_path)),
+                        payload_cache_ttl_seconds,
+                    )
+                    if payload is None:
+                        payload = embedded_payload()
                 except RuntimeError as exc:
                     # The rendered snapshot remains safe and useful if a
                     # transient live-state merge (for example a locked or
@@ -5299,7 +5355,11 @@ def serve_interactive_dashboard(
                 self._send_json(status, result, no_store=True)
                 return
 
-    server = ThreadingHTTPServer((host, port), DashboardHandler)
+    class DashboardHTTPServer(ThreadingHTTPServer):
+        daemon_threads = True
+        request_queue_size = 16
+
+    server = DashboardHTTPServer((host, port), DashboardHandler)
     scheme = "http"
     if tls_enabled:
         cert_path = Path(tls_cert_file)

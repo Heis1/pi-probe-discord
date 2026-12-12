@@ -15,6 +15,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from pi_probe_discord.dashboard import (
+    DashboardPayloadCache,
     NmapDeviceRow,
     RouterEvent,
     _downsample_wan_points,
@@ -125,6 +126,19 @@ def make_config(base_dir: Path) -> AppConfig:
 
 
 class DashboardTests(unittest.TestCase):
+    def test_dashboard_payload_cache_reuses_recent_payload(self) -> None:
+        cache = DashboardPayloadCache()
+        calls = 0
+
+        def loader() -> dict[str, int]:
+            nonlocal calls
+            calls += 1
+            return {"calls": calls}
+
+        self.assertEqual(cache.get(loader, 60), {"calls": 1})
+        self.assertEqual(cache.get(loader, 60), {"calls": 1})
+        self.assertEqual(calls, 1)
+
     def test_downsample_wan_points_caps_chart_payload_and_keeps_last_timestamp(self) -> None:
         points = [
             {"at": f"2026-01-01T00:{index:02d}:00+00:00", "downloadMbps": float(index), "uploadMbps": float(index + 1), "aggregate": False}
