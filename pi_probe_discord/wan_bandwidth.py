@@ -59,7 +59,16 @@ def _integer(value: str) -> int | None:
 def _timeticks(value: str) -> int | None:
     """Extract SNMP sysUpTime ticks without mistaking formatted seconds for ticks."""
     match = re.search(r"Timeticks:\s*\((\d+)\)", value, re.IGNORECASE)
-    return int(match.group(1)) if match else _integer(value)
+    if match:
+        return int(match.group(1))
+    # Net-SNMP's quiet numeric format can omit the Timeticks value and emit
+    # only days:hours:minutes:seconds.hundredths, e.g. 1:1:43:40.50.
+    match = re.search(r"(?:^|\s)(\d+):(\d+):(\d+):(\d+)(?:\.(\d+))?\s*$", value)
+    if match:
+        days, hours, minutes, seconds = (int(match.group(index)) for index in range(1, 5))
+        hundredths = int(((match.group(5) or "") + "00")[:2])
+        return ((((days * 24) + hours) * 60 + minutes) * 60 + seconds) * 100 + hundredths
+    return _integer(value)
 
 
 def _read_state(path: Path) -> dict[str, Any]:

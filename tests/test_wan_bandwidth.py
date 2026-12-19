@@ -36,15 +36,16 @@ class WanBandwidthTests(unittest.TestCase):
     def test_parses_timeticks_not_human_readable_seconds(self):
         from pi_probe_discord.wan_bandwidth import _timeticks
         self.assertEqual(_timeticks('.1.3.6.1.2.1.1.3.0 Timeticks: (6001) 0:01:00.01'), 6001)
+        self.assertEqual(_timeticks('.1.3.6.1.2.1.1.3.0 1:1:43:40.50'), 9262050)
 
     def test_uptime_minute_rollover_does_not_reset_a_valid_baseline(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp); config = self._config(root)
             with patch("pi_probe_discord.wan_bandwidth._run", side_effect=[
                 (True, ['.1.3.6.1.2.1.31.1.1.1.1.7 "wan1"'], ''),
-                (True, ['100', '200', 'Timeticks: (5999) 0:00:59.99'], ''),
+                (True, ['100', '200', '0:0:0:59.99'], ''),
                 (True, ['.1.3.6.1.2.1.31.1.1.1.1.7 "wan1"'], ''),
-                (True, ['1100', '700', 'Timeticks: (6001) 0:01:00.01'], ''),
+                (True, ['1100', '700', '0:0:1:00.01'], ''),
             ]):
                 collect_wan_bandwidth(config, monotonic=lambda: 10.0, now=lambda: datetime(2026, 1, 1, tzinfo=timezone.utc))
                 result = collect_wan_bandwidth(config, monotonic=lambda: 15.0, now=lambda: datetime(2026, 1, 1, 0, 0, 5, tzinfo=timezone.utc))
