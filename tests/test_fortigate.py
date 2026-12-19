@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from pi_probe_discord.fortigate import classify_fortigate_event, collect_fortigate_snapshot, fortigate_dashboard_event, load_fortigate_state, summarise_fortigate_syslog, wan_talkers_for_samples
+from pi_probe_discord.fortigate import classify_fortigate_event, collect_fortigate_snapshot, fortigate_dashboard_event, load_fortigate_state, summarise_fortigate_syslog, wan_talkers_for_samples, wan_talkers_from_events
 
 
 class FortigateTests(unittest.TestCase):
@@ -48,7 +48,7 @@ class FortigateTests(unittest.TestCase):
         self.assertEqual(summary["counts"]["firewall_deny"], 1)
         self.assertEqual(summary["counts"]["management_login_failure"], 1)
 
-    def test_wan_talkers_match_nearest_chart_sample(self) -> None:
+    def test_legacy_wan_talker_log_fallback_is_disabled(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "fortigate.log"
             path.write_text(
@@ -56,8 +56,12 @@ class FortigateTests(unittest.TestCase):
                 encoding="utf-8",
             )
             talkers = wan_talkers_for_samples(str(path), ["2026-01-01T00:00:00+00:00", "2026-01-01T00:10:00+00:00", "2026-01-01T00:20:00+00:00"])
-            self.assertEqual(talkers["2026-01-01T00:10:00+00:00"][0]["ip"], "192.168.20.9")
-            self.assertEqual(talkers["2026-01-01T00:10:00+00:00"][0]["bytes"], 1000)
+            self.assertEqual(talkers, {})
+
+    def test_wan_talker_event_is_assigned_to_only_one_nearest_sample(self) -> None:
+        events = [{"at": "2026-01-01T00:00:05+00:00", "ip": "192.168.20.9", "name": "TV", "bytes": 1000}]
+        talkers = wan_talkers_from_events(events, ["2026-01-01T00:00:00+00:00", "2026-01-01T00:00:10+00:00"], window_seconds=10)
+        self.assertEqual(list(talkers), ["2026-01-01T00:00:00+00:00"])
 
     def test_collects_monitor_metrics_and_persists_safe_snapshot(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

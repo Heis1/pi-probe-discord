@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from .models import AppConfig, RunRecord
+from .wan_attribution import ensure_schema
 
 
 _database_init_lock = threading.Lock()
@@ -116,6 +117,8 @@ def init_database(config: AppConfig) -> None:
             )
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_wan_talkers_recorded_at ON wan_bandwidth_talkers(recorded_at)")
+        ensure_schema(conn)
+        conn.commit()
         _initialized_databases.add(database_key)
         conn.close()
 
@@ -194,12 +197,12 @@ def load_wan_talkers(config: AppConfig, start: datetime, end: datetime, compact:
     with _connect(config.db_path) as conn:
         if compact:
             rows = conn.execute(
-                "SELECT MIN(recorded_at), source_ip, MAX(source_name), SUM(byte_count) FROM wan_bandwidth_talkers WHERE recorded_at >= ? AND recorded_at <= ? GROUP BY substr(recorded_at, 1, 16), source_ip ORDER BY MIN(recorded_at)",
+                "SELECT MIN(recorded_at), source_ip, MAX(source_name), SUM(byte_count) FROM wan_bandwidth_talkers_v2 WHERE recorded_at >= ? AND recorded_at <= ? GROUP BY substr(recorded_at, 1, 16), source_ip ORDER BY MIN(recorded_at)",
                 (start.isoformat(), end.isoformat()),
             ).fetchall()
         else:
             rows = conn.execute(
-                "SELECT recorded_at, source_ip, source_name, byte_count FROM wan_bandwidth_talkers WHERE recorded_at >= ? AND recorded_at <= ? ORDER BY recorded_at",
+                "SELECT recorded_at, source_ip, source_name, byte_count FROM wan_bandwidth_talkers_v2 WHERE recorded_at >= ? AND recorded_at <= ? ORDER BY recorded_at",
                 (start.isoformat(), end.isoformat()),
             ).fetchall()
     return [{"at": row[0], "ip": row[1], "name": row[2], "bytes": row[3]} for row in rows]

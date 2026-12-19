@@ -56,6 +56,12 @@ def _integer(value: str) -> int | None:
     return int(values[-1]) if values else None
 
 
+def _timeticks(value: str) -> int | None:
+    """Extract SNMP sysUpTime ticks without mistaking formatted seconds for ticks."""
+    match = re.search(r"Timeticks:\s*\((\d+)\)", value, re.IGNORECASE)
+    return int(match.group(1)) if match else _integer(value)
+
+
 def _read_state(path: Path) -> dict[str, Any]:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -93,7 +99,8 @@ def collect_wan_bandwidth(config: Any, monotonic: Any = time.monotonic, now: Any
         ok, values, error = _run(config, [f"{_HC_IN_OID}.{index}", f"{_HC_OUT_OID}.{index}", _UPTIME_OID])
         if not ok or len(values) != 3:
             return {"enabled": True, "available": False, "status": "SNMP unavailable", "error": error or "SNMP returned an unexpected result"}
-        inbound, outbound, uptime = (_integer(value) for value in values)
+        inbound, outbound = (_integer(value) for value in values[:2])
+        uptime = _timeticks(values[2])
         if inbound is None or outbound is None or uptime is None:
             return {"enabled": True, "available": False, "status": "Invalid counter response"}
         measured_at = now()

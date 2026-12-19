@@ -147,30 +147,8 @@ def summarise_fortigate_syslog(path_value: str, max_events: int = 20, window_hou
 
 
 def wan_talkers_for_samples(path_value: str, sample_times: list[str], window_seconds: int = 15) -> dict[str, list[dict[str, Any]]]:
-    """Attribute nearby completed WAN sessions to a sample without reading unbounded logs."""
-    path = Path(path_value)
-    if not path.is_file() or not sample_times:
-        return {}
-    events: list[dict[str, Any]] = []
-    try:
-        with path.open("rb") as handle:
-            size = path.stat().st_size
-            if size > _MAX_SYSLOG_READ_BYTES:
-                handle.seek(-_MAX_SYSLOG_READ_BYTES, 2); handle.readline()
-            lines = handle.read().decode("utf-8", errors="replace").splitlines()
-    except OSError:
-        return {}
-    for line in lines:
-        try:
-            recorded = datetime.fromisoformat(line.split(maxsplit=1)[0])
-        except ValueError:
-            continue
-        fields = _forti_fields(line)
-        if fields.get("type") == "traffic" and fields.get("subtype") == "forward" and fields.get("dstintf") == "wan1" and fields.get("srcip"):
-            try: total = int(fields.get("sentbyte", "0")) + int(fields.get("rcvdbyte", "0"))
-            except ValueError: total = 0
-            events.append({"at": recorded.isoformat(), "ip": fields["srcip"], "name": fields.get("srcname", ""), "bytes": total})
-    return wan_talkers_from_events(events, sample_times, window_seconds)
+    """Legacy syslog fallback disabled; use corrected SQLite data only."""
+    return {}
 
 
 def wan_talkers_from_events(events: list[dict[str, Any]], sample_times: list[str], window_seconds: int = 15) -> dict[str, list[dict[str, Any]]]:
@@ -207,7 +185,8 @@ def wan_talkers_from_events(events: list[dict[str, Any]], sample_times: list[str
             continue
         try: total = int(event.get("bytes", 0))
         except ValueError: total = 0
-        for sample, _ in parsed_samples[first:last]:
+        nearest = min(range(first, last), key=lambda i: abs((sample_datetimes[i] - recorded).total_seconds()))
+        for sample, _ in parsed_samples[nearest:nearest + 1]:
             row = buckets[sample].setdefault(source, {"ip": source, "name": str(event.get("name") or ""), "bytes": 0})
             row["bytes"] += max(0, total)
     return {sample: sorted(rows.values(), key=lambda row: row["bytes"], reverse=True)[:3] for sample, rows in buckets.items() if rows}
